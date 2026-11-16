@@ -16,7 +16,8 @@ Conçu pour être le plus léger possible : un seul exécutable (~9 Mo) sans dé
 | Images | PNG, JPEG, GIF, BMP, WebP, ICO | zoom et déplacement, orientation EXIF respectée |
 | SVG | SVG | image et code côte à côte |
 | PDF | PDF | pages rendues par Windows, `Ctrl`+molette pour zoomer |
-| Archives | ZIP (et JAR, APK, DOCX, EPUB…), TAR, TAR.GZ | tableau des fichiers |
+| Documents Word | DOCX | titres, gras/italique, listes, tableaux, liens (images non affichées) |
+| Archives | ZIP (et JAR, APK, PPTX, EPUB…), TAR, TAR.GZ | tableau des fichiers |
 
 ## Interface
 

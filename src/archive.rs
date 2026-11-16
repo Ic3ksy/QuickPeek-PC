@@ -38,7 +38,7 @@ pub fn kind(path: &Path) -> Option<&'static str> {
     }
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
     match ext.as_str() {
-        "zip" | "jar" | "war" | "apk" | "nupkg" | "vsix" | "docx" | "pptx" | "odt" | "odp" | "epub" => Some("zip"),
+        "zip" | "jar" | "war" | "apk" | "nupkg" | "vsix" | "pptx" | "odt" | "odp" | "epub" => Some("zip"),
         "tar" => Some("tar"),
         _ => None,
     }

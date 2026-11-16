@@ -3,6 +3,7 @@
 mod archive;
 mod archview;
 mod daemon;
+mod docx;
 mod explorer;
 mod gl3d;
 mod highlight;

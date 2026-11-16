@@ -10,12 +10,12 @@ use std::iter::Peekable;
 
 #[derive(Clone, Default)]
 pub struct Span {
-    text: String,
-    bold: bool,
-    italic: bool,
-    strike: bool,
-    code: bool,
-    link: bool,
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
+    pub link: bool,
 }
 
 pub enum Block {

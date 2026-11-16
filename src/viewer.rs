@@ -4,7 +4,7 @@
 use crate::archview::ArcView;
 use crate::theme::{self, BAR_BG, BG, DIM, HEADER_BG, LINE};
 use crate::treeview::TreeView;
-use crate::{archive, gl3d, highlight, md, mesh, pdf, shell, svg, table, tree};
+use crate::{archive, docx, gl3d, highlight, md, mesh, pdf, shell, svg, table, tree};
 use eframe::egui::{self, text::LayoutJob, Color32, FontId, Frame, Key, Layout, Margin, RichText, Stroke, TextStyle};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,6 +16,7 @@ enum Content {
     Tree { view: TreeView, text: String, raw: Option<Vec<LayoutJob>>, show_raw: bool, ext: String },
     Mesh { gl: gl3d::GlMesh },
     Markdown { blocks: Vec<md::Block>, text: String, raw: Option<Vec<LayoutJob>>, show_raw: bool, ext: String },
+    Doc { blocks: Vec<md::Block> },
     Svg { tex: egui::TextureHandle, jobs: Vec<LayoutJob> },
     Image { tex: egui::TextureHandle },
     Archive(ArcView),
@@ -82,6 +83,13 @@ fn load(cc: &eframe::CreationContext<'_>, path: &Path) -> (Content, String, Stri
                 (Content::Image { tex }, ext.to_uppercase(), hint)
             }
             Err(e) => fail("Impossible d'ouvrir l'image", e),
+        };
+    }
+
+    if docx::is_docx_ext(&ext) {
+        return match docx::load(path) {
+            Ok(blocks) => (Content::Doc { blocks }, "DOCX".into(), "texte et mise en forme · images non affichées".into()),
+            Err(e) => fail("Impossible d'ouvrir le document", e),
         };
     }
 
@@ -418,6 +426,14 @@ impl eframe::App for Viewer {
                         });
                     });
                 }
+            }
+            Content::Doc { blocks } => {
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    Frame::new().inner_margin(Margin::symmetric(36, 10)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        md::show(ui, blocks);
+                    });
+                });
             }
             Content::Archive(v) => v.show(ui),
             Content::Image { tex } => show_image(ui, tex, zoom, pan),
