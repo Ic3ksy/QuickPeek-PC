@@ -9,6 +9,7 @@ Conçu pour être le plus léger possible : un seul exécutable (~9 Mo) sans dé
 | Type | Formats | Affichage |
 |---|---|---|
 | Texte et code | la plupart des fichiers texte | coloration syntaxique, numéros de ligne |
+| Logs | `.log`, `.log.1`… | fin du fichier, couleurs par niveau, filtres, suivi en direct (voir ci-dessous) |
 | Données structurées | JSON, YAML, XML | arbre repliable (voir ci-dessous) |
 | Markdown | `.md` | rendu formaté (bouton **Source** pour le texte brut) |
 | Tableaux | CSV, TSV, XLSX, XLS, XLSM, XLSB, ODS | tableau, un onglet par feuille |
@@ -30,6 +31,10 @@ Chaque aperçu a le même cadre : un en-tête avec le nom du fichier et un bouto
   - un clic sur une clé copie son chemin (`services.gitea.environment[0]`), un double-clic sur une valeur copie la valeur ;
   - « Brut » affiche le texte source coloré.
 - **Archives :** colonnes Nom, Taille, Compressé et Modifié, dossiers avec leur nombre de fichiers, filtre par nom. « Décompresser » extrait dans un dossier à côté de l'archive (`nom`, `nom 2`…) puis l'ouvre.
+- **Logs :** s'ouvrent sur la **fin** du fichier (les 8 derniers Mo, même pour un log de plusieurs Go).
+  - Chaque ligne est colorée selon son niveau (erreur, avertissement, info, debug) ; les traces de pile héritent du niveau de la ligne qui les précède, et les erreurs sont teintées en rouge.
+  - Quatre boutons, avec leur compteur, affichent ou masquent chaque niveau ; le champ « Filtrer les lignes… » ne garde que les lignes qui contiennent le texte (sans tenir compte des majuscules ni des accents) et le surligne.
+  - « Suivre » relit le fichier toutes les 0,7 s et descend sur les nouvelles lignes, comme `tail -f`. Un double-clic sur une ligne la copie.
 - **Markdown :** titres, listes, cases à cocher, code coloré, tableaux, citations. Les images distantes ne sont pas chargées.
 
 ## Utilisation

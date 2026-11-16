@@ -7,6 +7,7 @@ mod docx;
 mod explorer;
 mod gl3d;
 mod highlight;
+mod logview;
 mod md;
 mod mesh;
 mod pdf;
