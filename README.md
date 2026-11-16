@@ -1,6 +1,6 @@
 # QuickPeek
 
-Aperçu rapide de fichiers pour Windows, à la manière d'« Aperçu » sur macOS : sélectionne un fichier dans l'Explorateur, appuie sur **Espace**, son contenu s'affiche. **Espace** ou **Échap** referme l'aperçu.
+Aperçu rapide de fichiers pour Windows, à la manière d'« Aperçu » sur macOS : sélectionne un fichier dans l'Explorateur (ou une icône du Bureau), appuie sur **Espace**, son contenu s'affiche. **Espace** ou **Échap** referme l'aperçu.
 
 Conçu pour être le plus léger possible : un seul exécutable (~9 Mo) sans dépendance à installer, un processus résident d'environ 6 Mo, et une fenêtre d'aperçu lancée uniquement à la demande.
 
@@ -61,7 +61,7 @@ L'exécutable est produit dans `target\release\quickpeek.exe`. Le runtime Visual
 
 ## Limites connues
 
-- Seules les fenêtres de l'Explorateur sont gérées (pas le Bureau).
+- Seuls l'Explorateur et le Bureau sont gérés (pas les boîtes de dialogue « Ouvrir »/« Enregistrer »). Sur le Bureau, Espace n'est pris que si une icône a le focus.
 - Pas de 7z, RAR, TIFF, HEIC.
 - Les GIF animés n'affichent que la première image.
 - Un tar.gz doit être lu en entier pour lister son contenu ; les archives tar n'ont pas de taille compressée par fichier.

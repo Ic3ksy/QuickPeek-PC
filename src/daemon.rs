@@ -34,7 +34,9 @@ fn down(vk: u16) -> bool {
 /// de saisie : renommage, recherche), renvoie le contrôle qui a le focus. Il sert à identifier
 /// l'onglet actif quand la fenêtre en compte plusieurs.
 fn should_trigger(fg: HWND) -> Option<isize> {
-    if class_of(fg) != "CabinetWClass" {
+    let fg_class = class_of(fg);
+    let desktop = explorer::is_desktop_class(&fg_class);
+    if fg_class != "CabinetWClass" && !desktop {
         return None;
     }
     if down(VK_CONTROL.0) || down(VK_MENU.0) || down(VK_SHIFT.0) || down(VK_LWIN.0) || down(VK_RWIN.0) {
@@ -47,6 +49,10 @@ fn should_trigger(fg: HWND) -> Option<isize> {
     }
     let focus = class_of(info.hwndFocus);
     if focus.contains("Edit") || focus.contains("Combo") || focus.contains("Rich") {
+        return None;
+    }
+    // Sur le Bureau, Espace ne doit être pris que lorsque la liste des icônes a le focus.
+    if desktop && focus != "SysListView32" {
         return None;
     }
     Some(info.hwndFocus.0 as isize)

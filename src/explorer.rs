@@ -11,10 +11,10 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, IServiceProvider, CLSCTX_ALL};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
-    IFolderView, IShellBrowser, IShellItemArray, IShellWindows, IWebBrowserApp, ShellWindows, SID_STopLevelBrowser,
-    SIGDN_FILESYSPATH, SVGIO_SELECTION,
+    IFolderView, IShellBrowser, IShellItemArray, IShellWindows, IWebBrowserApp, ShellWindows, CSIDL_DESKTOP,
+    SID_STopLevelBrowser, SIGDN_FILESYSPATH, SVGIO_SELECTION, SWC_DESKTOP, SWFO_NEEDDISPATCH,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowTextW, GA_ROOT};
+use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetClassNameW, GetWindowTextW, GA_ROOT};
 
 /// Journal de diagnostic, actif seulement si le fichier `%TEMP%\quickpeek-debug.log` existe déjà.
 pub fn dbg_log(s: &str) {
@@ -30,6 +30,12 @@ fn window_title(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n])
 }
 
+pub fn class_name(h: HWND) -> String {
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(h, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
 /// Diagnostic en ligne de commande : `quickpeek --probe <hwnd en décimal>`.
 pub fn probe(foreground: HWND) {
     let r = selected_path(foreground);
@@ -40,6 +46,9 @@ pub fn probe(foreground: HWND) {
 pub fn selected_path(foreground: HWND) -> Option<PathBuf> {
     unsafe {
         let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).ok()?;
+        if is_desktop_class(&class_name(foreground)) {
+            return desktop_selected_path(&windows);
+        }
         let count = windows.Count().ok()?;
 
         // Candidats : un par onglet de la fenêtre au premier plan, avec le nom de l'onglet.
@@ -75,14 +84,54 @@ pub fn selected_path(foreground: HWND) -> Option<PathBuf> {
             tabs.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>()
         ));
 
-        let items: IShellItemArray = tabs[idx].0.Items(SVGIO_SELECTION).ok()?;
-        if items.GetCount().ok()? == 0 {
+        first_selected(&tabs[idx].0)
+    }
+}
+
+/// Premier élément sélectionné dans une vue (chemin du système de fichiers).
+unsafe fn first_selected(fv: &IFolderView) -> Option<PathBuf> {
+    unsafe {
+        let items: IShellItemArray = fv.Items(SVGIO_SELECTION).map_err(|e| dbg_log(&format!("  Items: {e}"))).ok()?;
+        let n = items.GetCount().map_err(|e| dbg_log(&format!("  GetCount: {e}"))).ok()?;
+        dbg_log(&format!("  selection: {n} element(s)"));
+        if n == 0 {
             return None;
         }
         let item = items.GetItemAt(0).ok()?;
-        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(|e| dbg_log(&format!("  GetDisplayName: {e}"))).ok()?;
         let path = name.to_string().ok().map(PathBuf::from);
         CoTaskMemFree(Some(name.0 as *const _));
         path
     }
+}
+
+/// Le Bureau n'est pas une fenêtre d'Explorateur : sa vue s'obtient par FindWindowSW(CSIDL_DESKTOP).
+fn desktop_selected_path(windows: &IShellWindows) -> Option<PathBuf> {
+    unsafe {
+        let mut hwnd = 0i32;
+        let disp = windows
+            .FindWindowSW(
+                &VARIANT::from(CSIDL_DESKTOP as i32),
+                &VARIANT::default(),
+                SWC_DESKTOP,
+                &mut hwnd,
+                SWFO_NEEDDISPATCH,
+            )
+            .map_err(|e| dbg_log(&format!("  bureau: FindWindowSW: {e}")))
+            .ok()?;
+        let sp = disp.cast::<IServiceProvider>().map_err(|e| dbg_log(&format!("  bureau: IServiceProvider: {e}"))).ok()?;
+        let sb = sp
+            .QueryService::<IShellBrowser>(&SID_STopLevelBrowser)
+            .map_err(|e| dbg_log(&format!("  bureau: QueryService: {e}")))
+            .ok()?;
+        let view = sb.QueryActiveShellView().map_err(|e| dbg_log(&format!("  bureau: QueryActiveShellView: {e}"))).ok()?;
+        let fv = view.cast::<IFolderView>().map_err(|e| dbg_log(&format!("  bureau: IFolderView: {e}"))).ok()?;
+        let r = first_selected(&fv);
+        dbg_log(&format!("  bureau: selection -> {r:?}"));
+        r
+    }
+}
+
+pub fn is_desktop_class(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW")
 }
