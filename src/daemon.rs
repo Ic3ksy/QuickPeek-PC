@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
 };
 
-static TX: OnceLock<Sender<isize>> = OnceLock::new();
+static TX: OnceLock<Sender<(isize, isize)>> = OnceLock::new();
 
 fn class_of(h: HWND) -> String {
     let mut buf = [0u16; 64];
@@ -30,22 +30,26 @@ fn down(vk: u16) -> bool {
     unsafe { GetAsyncKeyState(vk as i32) < 0 }
 }
 
-/// Vrai si Espace doit ouvrir l'aperçu : Explorateur au premier plan, focus
-/// ailleurs que dans une zone de saisie (renommage, recherche).
-fn should_trigger(fg: HWND) -> bool {
+/// Si Espace doit ouvrir l'aperçu (Explorateur au premier plan, focus ailleurs que dans une zone
+/// de saisie : renommage, recherche), renvoie le contrôle qui a le focus. Il sert à identifier
+/// l'onglet actif quand la fenêtre en compte plusieurs.
+fn should_trigger(fg: HWND) -> Option<isize> {
     if class_of(fg) != "CabinetWClass" {
-        return false;
+        return None;
     }
     if down(VK_CONTROL.0) || down(VK_MENU.0) || down(VK_SHIFT.0) || down(VK_LWIN.0) || down(VK_RWIN.0) {
-        return false;
+        return None;
     }
     let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
     let tid = unsafe { GetWindowThreadProcessId(fg, None) };
     if unsafe { GetGUIThreadInfo(tid, &mut info) }.is_err() {
-        return false;
+        return None;
     }
     let focus = class_of(info.hwndFocus);
-    !(focus.contains("Edit") || focus.contains("Combo") || focus.contains("Rich"))
+    if focus.contains("Edit") || focus.contains("Combo") || focus.contains("Rich") {
+        return None;
+    }
+    Some(info.hwndFocus.0 as isize)
 }
 
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -53,9 +57,9 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         if kb.vkCode == VK_SPACE.0 as u32 {
             let fg = unsafe { GetForegroundWindow() };
-            if should_trigger(fg) {
+            if let Some(focus) = should_trigger(fg) {
                 if let Some(tx) = TX.get() {
-                    let _ = tx.send(fg.0 as isize);
+                    let _ = tx.send((fg.0 as isize, focus));
                 }
                 return LRESULT(1); // Espace consommé
             }
@@ -64,15 +68,21 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-fn worker(rx: std::sync::mpsc::Receiver<isize>) {
+fn worker(rx: std::sync::mpsc::Receiver<(isize, isize)>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let exe = std::env::current_exe().expect("current_exe");
     let mut child: Option<Child> = None;
     // HWND n'est pas Send : on transporte sa valeur entière.
-    while let Ok(fg) = rx.recv() {
-        let Some(path) = explorer::selected_path(HWND(fg as *mut _)) else { continue };
+    while let Ok((fg, focus)) = rx.recv() {
+        explorer::dbg_log(&format!("espace recu fg={fg} focus={focus}"));
+        let _ = focus;
+        let Some(path) = explorer::selected_path(HWND(fg as *mut _)) else {
+            explorer::dbg_log("  -> aucun fichier selectionne trouve");
+            continue;
+        };
+        explorer::dbg_log(&format!("  -> {}", path.display()));
         if let Some(mut c) = child.take() {
             let _ = c.kill();
         }

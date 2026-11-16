@@ -1,4 +1,9 @@
-//! Récupère le premier fichier sélectionné dans la fenêtre Explorateur au premier plan.
+//! Récupère le premier fichier sélectionné dans l'onglet actif de la fenêtre Explorateur au premier plan.
+//!
+//! Avec les onglets de Windows 11, tous les onglets d'une fenêtre partagent le même HWND de premier
+//! niveau : IShellWindows les liste tous avec ce HWND, et l'accès à la fenêtre de chaque vue est
+//! refusé depuis un autre processus. L'onglet actif est celui dont le nom (LocationName) ouvre le
+//! titre de la fenêtre (« Téléchargements et 2 autres onglets : Explorateur de fichiers »).
 
 use std::path::PathBuf;
 use windows::core::Interface;
@@ -6,36 +11,78 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, IServiceProvider, CLSCTX_ALL};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
-    IFolderView, IShellBrowser, IShellItemArray, IShellWindows, IWebBrowserApp, ShellWindows,
-    SID_STopLevelBrowser, SIGDN_FILESYSPATH, SVGIO_SELECTION,
+    IFolderView, IShellBrowser, IShellItemArray, IShellWindows, IWebBrowserApp, ShellWindows, SID_STopLevelBrowser,
+    SIGDN_FILESYSPATH, SVGIO_SELECTION,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowTextW, GA_ROOT};
+
+/// Journal de diagnostic, actif seulement si le fichier `%TEMP%\quickpeek-debug.log` existe déjà.
+pub fn dbg_log(s: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(std::env::temp_dir().join("quickpeek-debug.log")) {
+        let _ = writeln!(f, "{s}");
+    }
+}
+
+fn window_title(h: HWND) -> String {
+    let mut buf = [0u16; 512];
+    let n = unsafe { GetWindowTextW(h, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+/// Diagnostic en ligne de commande : `quickpeek --probe <hwnd en décimal>`.
+pub fn probe(foreground: HWND) {
+    let r = selected_path(foreground);
+    dbg_log(&format!("probe -> {r:?}"));
+}
 
 /// À appeler depuis un thread où COM est initialisé.
 pub fn selected_path(foreground: HWND) -> Option<PathBuf> {
     unsafe {
         let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL).ok()?;
         let count = windows.Count().ok()?;
+
+        // Candidats : un par onglet de la fenêtre au premier plan, avec le nom de l'onglet.
+        let mut tabs: Vec<(IFolderView, String)> = Vec::new();
         for i in 0..count {
             let Ok(disp) = windows.Item(&VARIANT::from(i)) else { continue };
             let Ok(browser) = disp.cast::<IWebBrowserApp>() else { continue };
             let Ok(h) = browser.HWND() else { continue };
-            if h.0 as isize != foreground.0 as isize {
+            // Selon la version, le HWND est celui de la fenêtre principale ou celui de l'onglet.
+            let h = HWND(h.0 as *mut _);
+            if h != foreground && GetAncestor(h, GA_ROOT) != foreground {
                 continue;
             }
-            let sp: IServiceProvider = browser.cast().ok()?;
-            let sb: IShellBrowser = sp.QueryService(&SID_STopLevelBrowser).ok()?;
-            let view = sb.QueryActiveShellView().ok()?;
-            let fv: IFolderView = view.cast().ok()?;
-            let items: IShellItemArray = fv.Items(SVGIO_SELECTION).ok()?;
-            if items.GetCount().ok()? == 0 {
-                return None;
-            }
-            let item = items.GetItemAt(0).ok()?;
-            let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-            let path = name.to_string().ok().map(PathBuf::from);
-            CoTaskMemFree(Some(name.0 as *const _));
-            return path;
+            let Ok(sp) = browser.cast::<IServiceProvider>() else { continue };
+            let Ok(sb) = sp.QueryService::<IShellBrowser>(&SID_STopLevelBrowser) else { continue };
+            let Ok(view) = sb.QueryActiveShellView() else { continue };
+            let Ok(fv) = view.cast::<IFolderView>() else { continue };
+            let name = browser.LocationName().map(|s| s.to_string()).unwrap_or_default();
+            tabs.push((fv, name));
         }
-        None
+
+        // Onglet actif : le nom le plus long qui est un préfixe du titre de la fenêtre ; à défaut le premier.
+        let title = window_title(foreground);
+        let idx = tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, name))| !name.is_empty() && title.starts_with(name.as_str()))
+            .max_by_key(|(_, (_, name))| name.chars().count())
+            .map(|(i, _)| i)
+            .or(if tabs.is_empty() { None } else { Some(0) })?;
+        dbg_log(&format!(
+            "titre='{title}' onglets={:?} -> choisi #{idx}",
+            tabs.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>()
+        ));
+
+        let items: IShellItemArray = tabs[idx].0.Items(SVGIO_SELECTION).ok()?;
+        if items.GetCount().ok()? == 0 {
+            return None;
+        }
+        let item = items.GetItemAt(0).ok()?;
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(name.0 as *const _));
+        path
     }
 }
